@@ -18,5 +18,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 const VERSION = '0.2.3';
 
 require_once __DIR__ . '/includes/class-plugin.php';
+require_once __DIR__ . '/includes/class-coupon-contract.php';
 
 Plugin::instance();
+Coupon_Contract::register();

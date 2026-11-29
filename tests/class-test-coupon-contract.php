@@ -303,13 +303,51 @@ class Test_Coupon_Contract extends WP_UnitTestCase {
 		$this->assertSame( 10.0, (float) ( new WC_Coupon( $coupon->get_id() ) )->get_amount() );
 	}
 
+	public function test_trashed_coupon_line_is_refused(): void {
+		$option   = 'woocommerce_delete_smart_coupon_after_usage';
+		$previous = get_option( $option );
+		try {
+			update_option( $option, 'yes' );
+			$coupon = $this->coupon();
+			$first  = $this->order( array( $coupon ) );
+			$second = $this->order( array( $coupon ) );
+			$first->set_status( 'completed' );
+			$first->save();
+			$this->assertSame( 'trash', get_post_status( $coupon->get_id() ) );
+			$error = $this->veto( $second );
+			$this->assertWPError( $error );
+			$this->assertSame( 'wcpos_store_credit_insufficient', $error->get_error_code() );
+			$this->assertSame( array( 'code' => $coupon->get_code(), 'applied_before' => 50.0, 'applied_now' => 0.0, 'removed' => true ), $error->get_error_data()['detail']['store_credit'] );
+			$this->assertNotContains( $coupon->get_code(), wc_get_order( $second->get_id() )->get_coupon_codes() );
+		} finally {
+			if ( false === $previous ) {
+				delete_option( $option );
+			} else {
+				update_option( $option, $previous );
+			}
+		}
+	}
+
+	public function test_unpublished_coupon_has_no_balance(): void {
+		$coupon = $this->coupon();
+		$order  = $this->order( array( $coupon ) );
+		wp_trash_post( $coupon->get_id() );
+		$this->assertSame( 'trash', get_post_status( $coupon->get_id() ) );
+		$this->assertSame( 50.0, (float) get_post_meta( $coupon->get_id(), 'coupon_amount', true ) );
+		$error = $this->veto( $order );
+		$this->assertWPError( $error );
+		$this->assertSame( 'wcpos_store_credit_insufficient', $error->get_error_code() );
+	}
+
 	/** Only the offline record bypasses the shortfall. */
 	public function test_offline_record_is_allowed_and_close_refuses(): void {
+		global $wpdb;
 		$coupon = $this->coupon();
 		$order  = $this->order( array( $coupon ) );
 		$this->set_balance( $coupon, '20' );
 		$before = $this->snapshot( $order );
 		$this->assertNull( $this->veto( $order, 'record', true ) );
+		$this->assertSame( '1', $wpdb->get_var( $wpdb->prepare( 'SELECT IS_USED_LOCK(%s) = CONNECTION_ID()', 'wcpos_sc_' . $coupon->get_id() ) ) );
 		$this->assertSame( $before, $this->snapshot( $order ) );
 		$this->assert_recomputed( $this->veto( $order ), $order, $coupon );
 	}
@@ -321,6 +359,24 @@ class Test_Coupon_Contract extends WP_UnitTestCase {
 		$id    = $coupon->get_id();
 		$this->assertSame( '1', $conn->query( "SELECT GET_LOCK('wcpos_sc_{$id}', 0)" )->fetch_row()[0] );
 		return $conn;
+	}
+
+	public function test_offline_record_allows_even_when_lock_is_busy(): void {
+		$coupon = $this->coupon();
+		$order  = $this->order( array( $coupon ) );
+		$conn   = $this->lock_elsewhere( $coupon );
+		try {
+			$before  = $this->snapshot( $order );
+			$start   = microtime( true );
+			$result  = $this->veto( $order, 'record', true );
+			$elapsed = microtime( true ) - $start;
+			$this->assertNull( $result );
+			$this->assertGreaterThanOrEqual( 4.8, $elapsed );
+			$this->assertLessThan( 7.0, $elapsed );
+			$this->assertSame( $before, $this->snapshot( $order ) );
+		} finally {
+			$conn->close();
+		}
 	}
 
 	/** Wait for a contested lock, then refuse without saving. */
@@ -341,6 +397,21 @@ class Test_Coupon_Contract extends WP_UnitTestCase {
 			$this->assertSame( $before, $this->snapshot( $order ) );
 		} finally {
 			$conn->close();
+		}
+	}
+
+	public function test_throw_before_balance_read_refuses_busy(): void {
+		$order = $this->order( array( $this->coupon() ) );
+		$throw = static function () {
+			throw new \RuntimeException( 'Coupon items unavailable' );
+		};
+		add_filter( 'woocommerce_order_get_items', $throw );
+		try {
+			$error = $this->veto( $order );
+			$this->assertWPError( $error );
+			$this->assertSame( 'wcpos_store_credit_busy', $error->get_error_code() );
+		} finally {
+			remove_filter( 'woocommerce_order_get_items', $throw );
 		}
 	}
 

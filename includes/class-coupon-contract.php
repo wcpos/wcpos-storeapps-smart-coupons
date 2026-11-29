@@ -46,30 +46,44 @@ final class Coupon_Contract {
 	public static function pre_capture( $veto, $order, $kind, $context ) {
 		global $wpdb;
 
-		if ( is_wp_error( $veto ) || ! $order instanceof \WC_Order || ! self::is_pos_order( $order ) || ! self::is_storeapps_available() ) {
-			return $veto;
-		}
-
-		$lines = array();
-		foreach ( $order->get_items( 'coupon' ) as $item ) {
-			if ( 'yes' !== $item->get_meta( 'sc_coupon_deduction_done' ) && self::is_store_credit_coupon( new \WC_Coupon( $item->get_code() ) ) ) {
-				$lines[ wc_format_coupon_code( $item->get_code() ) ] = $item;
-			}
-		}
-		if ( ! $lines || ( 'record' === $kind && ! empty( $context['recorded_offline'] ) ) ) {
+		if ( is_wp_error( $veto ) ) {
 			return $veto;
 		}
 
 		try {
+			if ( ! $order instanceof \WC_Order || ! self::is_pos_order( $order ) || ! self::is_storeapps_available() ) {
+				return $veto;
+			}
 			$ids = array();
-			foreach ( $lines as $code => $item ) {
-				$ids[ $code ] = wc_get_coupon_id_by_code( $code );
+			// R13: the sale has already been made offline, so serialise when possible and never refuse it.
+			$offline = 'record' === $kind && ! empty( $context['recorded_offline'] );
+			$lines   = array();
+			foreach ( $order->get_items( 'coupon' ) as $item ) {
+				if ( 'yes' === $item->get_meta( 'sc_coupon_deduction_done' ) ) {
+					continue;
+				}
+				$code = wc_format_coupon_code( $item->get_code() );
+				$id   = wc_get_coupon_id_by_code( $code );
+				if ( ! $id ) {
+					$info = json_decode( (string) $item->get_meta( 'coupon_info', true ), true );
+					if ( ! is_array( $info ) || 'smart_coupon' !== ( $info[2] ?? null ) ) {
+						continue;
+					}
+					$id = (int) ( $info[0] ?? 0 );
+				} elseif ( ! self::is_store_credit_coupon( new \WC_Coupon( $id ) ) ) {
+					continue;
+				}
+				$lines[ $code ] = $item;
+				$ids[ $code ]   = $id;
 			}
 			asort( $ids, SORT_NUMERIC );
 			foreach ( $ids as $id ) {
-				if ( '1' !== $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', 'wcpos_sc_' . $id, 5 ) ) ) {
+				if ( '1' !== $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', 'wcpos_sc_' . $id, 5 ) ) && ! $offline ) {
 					return self::busy();
 				}
+			}
+			if ( ! $lines || $offline ) {
+				return $veto;
 			}
 
 			$contribution = $order->get_meta( 'smart_coupons_contribution' );
@@ -77,7 +91,7 @@ final class Coupon_Contract {
 			$decimals     = wc_get_price_decimals();
 			foreach ( $lines as $code => $item ) {
 				clean_post_cache( $ids[ $code ] );
-				$live = (float) ( new \WC_Coupon( $ids[ $code ] ) )->get_amount();
+				$live = ( $ids[ $code ] > 0 && 'publish' === get_post_status( $ids[ $code ] ) ) ? (float) ( new \WC_Coupon( $ids[ $code ] ) )->get_amount() : 0.0;
 				$need = is_array( $contribution ) && array_key_exists( $code, $contribution ) ? (float) $contribution[ $code ] : self::line_credit( $order, $item );
 				if ( round( $live, $decimals ) < round( $need, $decimals ) ) {
 					$short[ $code ] = $need;

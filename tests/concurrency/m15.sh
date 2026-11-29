@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-set -euo pipefail
 
 cli() {
 	node node_modules/@wordpress/env/bin/wp-env run cli --env-cwd=wp-content/plugins/wcpos-storeapps-smart-coupons -- "$@"

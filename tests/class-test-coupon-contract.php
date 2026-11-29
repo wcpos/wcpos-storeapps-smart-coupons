@@ -270,6 +270,10 @@ class Test_Coupon_Contract extends WP_UnitTestCase {
 		$this->assertSame( $coupon->get_code(), $items[1]->get_code() );
 		$this->assertSame( $uuid, $items[1]->get_meta( '_woocommerce_pos_uuid' ) );
 		$this->assertFalse( $items[1]->meta_exists( 'sc_coupon_deduction_done' ) );
+		$contribution = wc_get_order( $order->get_id() )->get_meta( 'smart_coupons_contribution' );
+		$this->assertCount( 2, $contribution );
+		$this->assertSame( 20.0, (float) $contribution[ $coupon->get_code() ] );
+		$this->assertSame( 10.0, (float) $contribution[ $other->get_code() ] );
 	}
 
 	/** Split legs do not deduct before paid. */

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 - 2026-11-29
+
+- Requires WCPOS 2.0.7 (free or Pro) for the store-credit checks below. On older WCPOS versions the extension behaves as 0.2.3.
+- Stop one gift-card balance being spent twice across open POS orders. WCPOS 2.0.7 asks extensions before each POS payment step (`wcpos_payment_pre_capture`). For an order with store credit, the extension locks each store-credit coupon and re-reads its live balance. If the balance no longer covers the order, it re-applies the credit at the live balance and refuses the step as insufficient store credit, so the till shows the new amount due. A coupon in use on another sale refuses with "Store credit is being used on another sale. Try again." A sale already recorded offline is always accepted.
+- Declare `smart_coupon` to WCPOS 2.0.7 (`wcpos_coupon_type_descriptors`) as a coupon type the store calculates, which can't be used offline.
+- Treat a store-credit coupon that StoreApps has moved to the trash (for example after "delete after usage" at zero balance) as having no balance, so another open order can't spend it.
+
 ## 0.2.3 - 2026-09-02
 
 - Mark store-credit rows in WCPOS receipt data. WCPOS 1.10.8 filters its canonical receipt payload through `woocommerce_pos_receipt_data`; for POS orders paid with StoreApps store credit the extension now adds `gift_card: true` to the matching discount row and puts the balance text on the row label. Templates can print "Gift Card" instead of "Discount" with `{{#gift_card}}Gift Card{{/gift_card}}{{^gift_card}}{{i18n.discount}}{{/gift_card}}`. Older WCPOS versions keep the coupon-description path from 0.2.2.

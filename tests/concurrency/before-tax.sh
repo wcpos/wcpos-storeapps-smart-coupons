@@ -29,7 +29,13 @@ trap 'exit 1' INT TERM
 previous=$(cli wp eval "WP_CLI::line( wp_json_encode( array( 'value' => get_option( '$option', null ) ) ) );" | jq -Rrc 'fromjson? | objects | select(has("value"))')
 [[ -n "$previous" ]]
 cli wp option update "$option" yes
-fixtures=$(cli wp --user=1 eval-file tests/concurrency/before-tax.php | jq -Rrc 'fromjson? | objects | select(has("orders"))')
+fixtures=$(cli wp --user=1 eval-file tests/concurrency/before-tax.php setup | jq -Rrc 'fromjson? | objects | select(has("orders"))')
 echo "$fixtures"
 [[ -n "$fixtures" ]]
-jq -e '.pass == true' <<< "$fixtures" >/dev/null
+jq -e 'has("error") | not' <<< "$fixtures" >/dev/null
+order_id=$(jq -r '.orders[0]' <<< "$fixtures")
+coupon_id=$(jq -r '.coupons[0]' <<< "$fixtures")
+check=$(cli wp --user=1 eval-file tests/concurrency/before-tax.php check "$order_id" "$coupon_id" | jq -Rrc 'fromjson? | objects | select(has("pass"))')
+echo "$check"
+[[ -n "$check" ]]
+jq -e '.pass == true' <<< "$check" >/dev/null

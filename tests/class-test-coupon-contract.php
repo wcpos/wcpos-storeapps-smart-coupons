@@ -400,6 +400,21 @@ class Test_Coupon_Contract extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_offline_record_allowed_even_when_bridge_throws(): void {
+		$order  = $this->order( array( $this->coupon() ) );
+		$before = $this->snapshot( $order );
+		$throw  = static function () {
+			throw new \RuntimeException( 'Coupon items unavailable' );
+		};
+		add_filter( 'woocommerce_order_get_items', $throw );
+		try {
+			$this->assertNull( $this->veto( $order, 'record', true ) );
+		} finally {
+			remove_filter( 'woocommerce_order_get_items', $throw );
+		}
+		$this->assertSame( $before, $this->snapshot( $order ) );
+	}
+
 	public function test_throw_before_balance_read_refuses_busy(): void {
 		$order = $this->order( array( $this->coupon() ) );
 		$throw = static function () {

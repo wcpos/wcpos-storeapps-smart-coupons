@@ -50,14 +50,14 @@ final class Coupon_Contract {
 			return $veto;
 		}
 
+		// R13: the sale has already been made offline, so serialise when possible and never refuse it.
+		$offline = 'record' === $kind && ! empty( $context['recorded_offline'] );
 		try {
 			if ( ! $order instanceof \WC_Order || ! self::is_pos_order( $order ) || ! self::is_storeapps_available() ) {
 				return $veto;
 			}
-			$ids = array();
-			// R13: the sale has already been made offline, so serialise when possible and never refuse it.
-			$offline = 'record' === $kind && ! empty( $context['recorded_offline'] );
-			$lines   = array();
+			$ids   = array();
+			$lines = array();
 			foreach ( $order->get_items( 'coupon' ) as $item ) {
 				if ( 'yes' === $item->get_meta( 'sc_coupon_deduction_done' ) ) {
 					continue;
@@ -147,7 +147,7 @@ final class Coupon_Contract {
 				array( 'detail' => array( 'store_credit' => 1 === count( $details ) ? $details[0] : $details ) )
 			);
 		} catch ( \Throwable $e ) {
-			return self::busy();
+			return $offline ? $veto : self::busy();
 		}
 	}
 

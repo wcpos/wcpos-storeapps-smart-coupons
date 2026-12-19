@@ -67,7 +67,16 @@ class Plugin {
 		add_filter( 'rest_request_before_callbacks', array( $this, 'set_rest_receipt_order_context' ), 10, 3 );
 		add_filter( 'rest_request_after_callbacks', array( $this, 'clear_rest_receipt_order_context' ), 10, 3 );
 		add_filter( 'woocommerce_coupon_get_description', array( $this, 'append_store_credit_receipt_label' ), 10, 2 );
-		add_filter( 'woocommerce_pos_receipt_data', array( $this, 'mark_store_credit_receipt_rows' ), 10, 3 );
+		// WCPOS may load after this extension. Register only one hook per receipt.
+		add_action(
+			'plugins_loaded',
+			function () {
+				$hook = defined( 'WCPOS\WooCommercePOS\VERSION' ) && version_compare( \WCPOS\WooCommercePOS\VERSION, '2.0.0', '>=' )
+					? 'wcpos_receipt_data'
+					: 'woocommerce_pos_receipt_data';
+				add_filter( $hook, array( $this, 'mark_store_credit_receipt_rows' ), 10, 3 );
+			}
+		);
 	}
 
 	/**
@@ -727,8 +736,8 @@ class Plugin {
 	/**
 	 * Mark store-credit rows in the WCPOS receipt payload.
 	 *
-	 * WCPOS >= 1.10.8 filters its canonical receipt data through
-	 * `woocommerce_pos_receipt_data` for every receipt it builds. For POS orders
+	 * WCPOS 2.x filters receipts through `wcpos_receipt_data`; older versions
+	 * use `woocommerce_pos_receipt_data`. For POS orders
 	 * paid with StoreApps store credit this adds `gift_card => true` to the
 	 * matching `discounts[]` row and puts the balance text on the row label, so a
 	 * template can print "Gift Card" instead of "Discount" without any

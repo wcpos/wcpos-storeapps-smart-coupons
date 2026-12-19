@@ -770,6 +770,20 @@ class Test_Wcpos_Storeapps_Smart_Coupons extends WP_UnitTestCase {
 	}
 
 	/**
+	 * WCPOS 2.0 runs the current hook and then checks for deprecated callbacks.
+	 */
+	public function test_receipt_callback_uses_only_the_supported_hook(): void {
+		$callback = array( Plugin::instance(), 'mark_store_credit_receipt_rows' );
+		if ( defined( 'WCPOS\WooCommercePOS\VERSION' ) && version_compare( \WCPOS\WooCommercePOS\VERSION, '2.0.0', '>=' ) ) {
+			$this->assertSame( 10, has_filter( 'wcpos_receipt_data', $callback ) );
+			$this->assertFalse( has_filter( 'woocommerce_pos_receipt_data', $callback ) );
+		} else {
+			$this->assertSame( 10, has_filter( 'woocommerce_pos_receipt_data', $callback ) );
+			$this->assertFalse( has_filter( 'wcpos_receipt_data', $callback ) );
+		}
+	}
+
+	/**
 	 * End to end through WCPOS's own receipt builder: the row comes out flagged and relabelled.
 	 */
 	public function test_wcpos_receipt_builder_emits_flagged_store_credit_row(): void {
